@@ -13,9 +13,11 @@
       align-items: center; justify-content: center; gap: 16px;
       background: #111; color: #fff; font-family: -apple-system, sans-serif; text-align: center; padding: 24px;
     }
-    #inicio button {
-      font-size: 18px; padding: 14px 28px; border: 0; border-radius: 12px;
-      background: #fff; color: #000; font-weight: 600;
+    #inicio button { font-size: 18px; padding: 14px 28px; border: 0; border-radius: 12px; background: #fff; color: #000; font-weight: 600; }
+    #log {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 20;
+      background: rgba(0,0,0,.75); color: #0f0; font: 12px monospace;
+      padding: 8px; max-height: 35%; overflow: auto;
     }
   </style>
 </head>
@@ -24,9 +26,9 @@
     <p>Apunta la cámara a la imagen y el video aparecerá flotando encima.</p>
     <button id="btn">Iniciar AR</button>
   </div>
+  <div id="log"></div>
 
   <a-scene mindar-image="imageTargetSrc: ./targets.mind; autoStart: false; uiLoading: no; uiScanning: no;"
-           color-space="sRGB" renderer="colorManagement: true, physicallyCorrectLights"
            vr-mode-ui="enabled: false" device-orientation-permission-ui="enabled: false">
     <a-assets>
       <video id="vid" src="./video.mp4" preload="auto" loop playsinline webkit-playsinline></video>
@@ -40,20 +42,44 @@
   </a-scene>
 
   <script>
+    const log = (m) => { const l = document.querySelector("#log"); l.innerHTML += m + "<br>"; l.scrollTop = l.scrollHeight; };
+    window.addEventListener("error", e => log("ERROR: " + e.message));
+    window.addEventListener("unhandledrejection", e => log("PROMESA: " + ((e.reason && e.reason.message) || e.reason)));
+
     const vid = document.querySelector("#vid");
     const target = document.querySelector("#target");
     const scene = document.querySelector("a-scene");
 
+    scene.addEventListener("arReady", () => log("arReady: cámara y targets.mind cargados"));
+    scene.addEventListener("arError", () => log("arError: no se pudo iniciar la cámara o cargar targets.mind"));
+    target.addEventListener("targetFound", () => { log("imagen detectada"); vid.play(); });
+    target.addEventListener("targetLost", () => { log("imagen perdida"); vid.pause(); });
+
+    log("página cargada. HTTPS: " + (location.protocol === "https:") + ", mediaDevices: " + !!navigator.mediaDevices);
+
     document.querySelector("#btn").addEventListener("click", async () => {
-      // "Desbloquea" el video dentro del toque del usuario (requisito de iOS)
-      try { await vid.play(); vid.pause(); } catch (e) { console.warn(e); }
+      log("click en Iniciar AR");
 
+      // 1) Desbloquear el video con el toque del usuario
+      try { await vid.play(); vid.pause(); log("video desbloqueado"); } catch (e) { log("video: " + e.message); }
+
+      // 2) Probar la cámara por separado
+      try {
+        const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        log("cámara OK: " + s.getVideoTracks()[0].label);
+        s.getTracks().forEach(t => t.stop());
+      } catch (e) {
+        log("CÁMARA FALLÓ: " + e.name + " - " + e.message);
+        return;
+      }
+
+      // 3) Arrancar MindAR
       document.querySelector("#inicio").style.display = "none";
-      scene.systems["mindar-image-system"].start(); // aquí se pide la cámara
+      try {
+        scene.systems["mindar-image-system"].start();
+        log("start() llamado, esperando arReady...");
+      } catch (e) { log("start() falló: " + e.message); }
     });
-
-    target.addEventListener("targetFound", () => vid.play());
-    target.addEventListener("targetLost", () => vid.pause());
   </script>
 </body>
 </html>
